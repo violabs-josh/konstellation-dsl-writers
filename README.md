@@ -14,7 +14,7 @@ JSON, TOML, JSON Lines and others are planned as more modules in this repository
 
 ```kotlin
 dependencies {
-    implementation("org.khorum.oss.konstellation:yaml-dsl-writer:0.1.0")
+    implementation("org.khorum.oss.konstellation:yaml-dsl-writer:0.1.1")
 }
 ```
 
