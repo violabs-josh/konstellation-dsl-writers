@@ -19,6 +19,11 @@ import org.khorum.oss.konstellation.writer.PropertyNaming
  * (`yes`, `no`, `on`, `off`, `y`, `n`) are quoted. YAML 1.2 reads them as text, but many tools still
  * read YAML 1.1, so they are quoted by default. Turn it off for a YAML 1.2 reader that expects them
  * plain, such as a GitHub Actions workflow's `on:` key (GitHub reads `'on':` too).
+ * @property stringQuoting whether text values are quoted only when they have to be, or always. Keys,
+ * numbers, booleans and `|` blocks are never affected.
+ * @property blankLineDepth how many levels of mappings have a blank line between their entries: 0 for
+ * none, 1 for the top-level entries, 2 for the entries right under those too, and so on. Lists, and
+ * anything inside them, are never spaced out.
  */
 public data class YamlWriterConfig(
     val mapping: NodeMapping = NodeMapping(),
@@ -27,9 +32,12 @@ public data class YamlWriterConfig(
     val documentStart: Boolean = false,
     val literalBlockStrings: Boolean = true,
     val quoteYaml11Words: Boolean = true,
+    val stringQuoting: StringQuoting = StringQuoting.MINIMAL,
+    val blankLineDepth: Int = 0,
 ) {
     init {
         require(indent in MIN_INDENT..MAX_INDENT) { "indent must be $MIN_INDENT to $MAX_INDENT, was $indent" }
+        require(blankLineDepth >= 0) { "blankLineDepth must be 0 or more, was $blankLineDepth" }
     }
 
     /** Builds a [YamlWriterConfig]; every setting starts at its default. */
@@ -49,6 +57,12 @@ public data class YamlWriterConfig(
 
         /** See [YamlWriterConfig.quoteYaml11Words]. */
         public var quoteYaml11Words: Boolean = true
+
+        /** See [YamlWriterConfig.stringQuoting]. */
+        public var stringQuoting: StringQuoting = StringQuoting.MINIMAL
+
+        /** See [YamlWriterConfig.blankLineDepth]. */
+        public var blankLineDepth: Int = 0
 
         /** See [NodeMapping.propertyNaming]. */
         public var propertyNaming: PropertyNaming = PropertyNaming.AS_IS
@@ -83,6 +97,8 @@ public data class YamlWriterConfig(
             documentStart = documentStart,
             literalBlockStrings = literalBlockStrings,
             quoteYaml11Words = quoteYaml11Words,
+            stringQuoting = stringQuoting,
+            blankLineDepth = blankLineDepth,
         )
     }
 
@@ -90,6 +106,18 @@ public data class YamlWriterConfig(
         const val MIN_INDENT = 2
         const val MAX_INDENT = 9
     }
+}
+
+/** When [YamlDslWriter] puts quotes around text values. */
+public enum class StringQuoting {
+    /** Only when YAML would read the plain text as something else. */
+    MINIMAL,
+
+    /** Always `'single'`, except text that only double quotes can carry (control characters). */
+    ALWAYS_SINGLE,
+
+    /** Always `"double"`. */
+    ALWAYS_DOUBLE,
 }
 
 /** Scopes the YAML writer settings block. */

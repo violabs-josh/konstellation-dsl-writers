@@ -14,8 +14,35 @@ public sealed interface ScalarNode : DslNode
 /** An absent value (`null`). */
 public data object NullNode : ScalarNode
 
-/** Text. */
-public data class StringNode(val value: String) : ScalarNode
+/**
+ * Text.
+ *
+ * @property style how to quote this one value, for a [NodeAdapter] that needs a say in it. Leave it
+ * at [StringStyle.DEFAULT] to follow the writer's own settings.
+ */
+public data class StringNode @JvmOverloads constructor(
+    val value: String,
+    val style: StringStyle = StringStyle.DEFAULT,
+) : ScalarNode
+
+/**
+ * How one [StringNode] is quoted. It is a preference: a writer always keeps the text exact, so it
+ * falls back to another style when this one can't carry the text, and a format with only one kind
+ * of string ignores it.
+ */
+public enum class StringStyle {
+    /** Follow the writer's settings. */
+    DEFAULT,
+
+    /** No quotes, unless the text would then be read as something else. */
+    PLAIN,
+
+    /** Single quotes, unless the text has characters they can't carry, such as a line break. */
+    SINGLE_QUOTED,
+
+    /** Double quotes. */
+    DOUBLE_QUOTED,
+}
 
 /** A number. Writers print it exactly as given, so a [java.math.BigDecimal] keeps its scale. */
 public data class NumberNode(val value: Number) : ScalarNode

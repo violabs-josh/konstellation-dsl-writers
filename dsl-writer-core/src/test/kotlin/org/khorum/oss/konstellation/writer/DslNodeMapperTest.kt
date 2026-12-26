@@ -32,6 +32,19 @@ class DslNodeMapperTest {
     @JvmInline
     value class Port(val number: Int)
 
+    @JvmInline
+    value class Label(val text: String)
+
+    @JvmInline
+    value class MaybeText(val text: String?)
+
+    data class Labelled(
+        val label: Label?,
+        private val hidden: Label? = null,
+        val port: Port? = null,
+        val maybe: MaybeText? = null,
+    )
+
     data class Server(val port: Port, val tags: Set<String>)
 
     class Plain {
@@ -42,6 +55,26 @@ class DslNodeMapperTest {
     }
 
     class Node(val name: String, var next: Node? = null)
+
+    object StepSchema {
+        object CheckChanges {
+            const val ID = "check-changes"
+
+            object Outputs {
+                const val CHANGED = "steps.check-changes.outputs.changed"
+
+                @JvmField
+                val changedFiles = "steps.$ID.outputs.changed-files"
+                val plain = "plain"
+            }
+        }
+    }
+
+    data class Holds(val outputs: StepSchema.CheckChanges.Outputs)
+
+    companion object {
+        const val COMPANION_CONST = "companion"
+    }
 
     data class Holder(val items: MutableList<Any?>)
 
@@ -190,6 +223,36 @@ class DslNodeMapperTest {
         val plain = Plain()
         assertEquals(MapNode("alpha" to NumberNode(1), "beta" to NumberNode(2)), mapper.toNode(plain))
         assertEquals(3, plain.gamma())
+    }
+
+    @Test
+    fun `objects with const and JvmField properties are read`() {
+        val expected = MapNode(
+            "CHANGED" to StringNode("steps.check-changes.outputs.changed"),
+            "changedFiles" to StringNode("steps.check-changes.outputs.changed-files"),
+            "plain" to StringNode("plain"),
+        )
+        assertEquals(expected, mapper.toNode(StepSchema.CheckChanges.Outputs))
+        assertEquals(MapNode("outputs" to expected), mapper.toNode(Holds(StepSchema.CheckChanges.Outputs)))
+        assertEquals(MapNode("ID" to StringNode("check-changes")), mapper.toNode(StepSchema.CheckChanges))
+        assertEquals(MapNode("COMPANION_CONST" to StringNode(COMPANION_CONST)), mapper.toNode(Companion))
+    }
+
+    @Test
+    fun `a null value class property is null, not an empty value`() {
+        assertEquals(MapNode(), mapper.toNode(Labelled(null)))
+        assertEquals(
+            MapNode(
+                "label" to StringNode("a"),
+                "hidden" to StringNode("b"),
+                "port" to NumberNode(1),
+                "maybe" to NullNode,
+            ),
+            mapper.toNode(Labelled(Label("a"), Label("b"), Port(1), MaybeText(null))),
+        )
+        val adapter = NodeAdapter.forType<Label> { value, _ -> StringNode(value.text, StringStyle.PLAIN) }
+        val withAdapter = DslNodeMapper(NodeMapping(includeNullProperties = true, adapters = listOf(adapter)))
+        assertEquals(NullNode, (withAdapter.toNode(Labelled(null)) as MapNode).entries["label"])
     }
 
     @Test

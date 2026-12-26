@@ -10,6 +10,7 @@ import org.khorum.oss.konstellation.writer.NullNode
 import org.khorum.oss.konstellation.writer.NumberNode
 import org.khorum.oss.konstellation.writer.ScalarNode
 import org.khorum.oss.konstellation.writer.StringNode
+import org.khorum.oss.konstellation.writer.StringStyle
 
 /**
  * Writes values as block-style YAML.
@@ -23,13 +24,14 @@ import org.khorum.oss.konstellation.writer.StringNode
  *
  * Objects become mappings in the order of their constructor, lists become `-` sequences, and
  * text is left plain unless YAML would read it as something else (a number, `true`, `null`, a
- * date, `yes`/`no`), in which case it is quoted. Multi-line text is written as a `|` block.
+ * date, `yes`/`no`), in which case it is quoted; [YamlWriterConfig.stringQuoting] can quote all
+ * text instead. Multi-line text is written as a `|` block.
  * Empty lists and maps are written as `[]` and `{}`. The output always ends with a line break.
  */
 public class YamlDslWriter(public val config: YamlWriterConfig = YamlWriterConfig()) : DslWriter {
 
     private val mapper = DslNodeMapper(config.mapping)
-    private val scalars = YamlScalars(config.quoteYaml11Words)
+    private val scalars = YamlScalars(config.quoteYaml11Words, config.stringQuoting)
 
     override fun write(value: Any?, out: Appendable) {
         writeNode(mapper.toNode(value), out)
@@ -42,22 +44,24 @@ public class YamlDslWriter(public val config: YamlWriterConfig = YamlWriterConfi
     public fun writeNode(node: DslNode, out: Appendable) {
         if (config.documentStart) out.append("---\n")
         when (node) {
-            is MapNode if node.entries.isNotEmpty() -> writeMap(node, 0, inline = false, out)
+            is MapNode if node.entries.isNotEmpty() -> writeMap(node, 0, inline = false, config.blankLineDepth, out)
             is ListNode if node.items.isNotEmpty() -> writeList(node, 0, inline = false, out)
             else -> writeInlineValue(node, config.indent, out)
         }
     }
 
-    private fun writeMap(node: MapNode, indent: Int, inline: Boolean, out: Appendable) {
+    /** [spacedLevels] is how many levels of mappings, this one included, get blank lines between entries. */
+    private fun writeMap(node: MapNode, indent: Int, inline: Boolean, spacedLevels: Int, out: Appendable) {
         var first = true
         for ((key, value) in node.entries) {
+            if (!first && spacedLevels > 0) out.append('\n')
             if (!(first && inline)) out.pad(indent)
             first = false
-            out.append(scalars.key(key)).append(':')
+            out.append(scalars.minimal(key)).append(':')
             when {
                 value is MapNode && value.entries.isNotEmpty() -> {
                     out.append('\n')
-                    writeMap(value, indent + config.indent, inline = false, out)
+                    writeMap(value, indent + config.indent, inline = false, spacedLevels - 1, out)
                 }
                 value is ListNode && value.items.isNotEmpty() -> {
                     out.append('\n')
@@ -81,7 +85,7 @@ public class YamlDslWriter(public val config: YamlWriterConfig = YamlWriterConfi
             first = false
             out.append("- ")
             when {
-                item is MapNode && item.entries.isNotEmpty() -> writeMap(item, itemIndent, inline = true, out)
+                item is MapNode && item.entries.isNotEmpty() -> writeMap(item, itemIndent, inline = true, 0, out)
                 item is ListNode && item.items.isNotEmpty() -> writeList(item, itemIndent, inline = true, out)
                 else -> writeInlineValue(item, itemIndent, out)
             }
@@ -96,7 +100,7 @@ public class YamlDslWriter(public val config: YamlWriterConfig = YamlWriterConfi
         when (node) {
             is MapNode -> out.append("{}\n")
             is ListNode -> out.append("[]\n")
-            is StringNode -> writeString(node.value, blockIndent, out)
+            is StringNode -> writeString(node, blockIndent, out)
             is ScalarNode -> out.append(scalarText(node)).append('\n')
         }
     }
@@ -105,13 +109,15 @@ public class YamlDslWriter(public val config: YamlWriterConfig = YamlWriterConfi
         NullNode -> "null"
         is BooleanNode -> node.value.toString()
         is NumberNode -> scalars.number(node.value)
-        is StringNode -> scalars.flow(node.value)
+        is StringNode -> scalars.flow(node)
     }
 
-    private fun writeString(text: String, blockIndent: Int, out: Appendable) {
-        val block = if (config.literalBlockStrings) scalars.literalBlock(text) else null
+    private fun writeString(node: StringNode, blockIndent: Int, out: Appendable) {
+        // A node that asks for quotes gets them, so its text stays on one line.
+        val blockAllowed = node.style == StringStyle.DEFAULT || node.style == StringStyle.PLAIN
+        val block = if (config.literalBlockStrings && blockAllowed) scalars.literalBlock(node.value) else null
         if (block == null) {
-            out.append(scalars.flow(text)).append('\n')
+            out.append(scalars.flow(node)).append('\n')
             return
         }
         out.append(block.header).append('\n')

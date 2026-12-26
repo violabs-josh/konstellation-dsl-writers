@@ -1,21 +1,35 @@
 package org.khorum.oss.konstellation.writer.yaml
 
+import org.khorum.oss.konstellation.writer.StringNode
+import org.khorum.oss.konstellation.writer.StringStyle
 import java.math.BigDecimal
 
 /**
- * Chooses how each scalar is written: plain where YAML reads it back as the same text, and quoted
- * otherwise.
+ * Chooses how each scalar is written. Whatever the style asked for, the text always reads back the
+ * same: it is only plain where YAML allows that, and only single-quoted where that can carry it.
  */
-internal class YamlScalars(private val quoteYaml11Words: Boolean) {
+internal class YamlScalars(
+    private val quoteYaml11Words: Boolean,
+    private val stringQuoting: StringQuoting,
+) {
 
     /** A `|` block: the header (`|`, `|-`) and its lines, without indentation. */
     internal data class LiteralBlock(val header: String, val lines: List<String>)
 
-    /** Text for a map key: like a one-line value, never a block. */
-    fun key(text: String): String = flow(text)
+    /** Text for a value on one line. The node's own style wins over [stringQuoting]. */
+    fun flow(node: StringNode): String = when (node.style) {
+        StringStyle.DEFAULT -> when (stringQuoting) {
+            StringQuoting.MINIMAL -> minimal(node.value)
+            StringQuoting.ALWAYS_SINGLE -> quoted(node.value)
+            StringQuoting.ALWAYS_DOUBLE -> doubleQuoted(node.value)
+        }
+        StringStyle.PLAIN -> minimal(node.value)
+        StringStyle.SINGLE_QUOTED -> quoted(node.value)
+        StringStyle.DOUBLE_QUOTED -> doubleQuoted(node.value)
+    }
 
-    /** Text for a value on one line. */
-    fun flow(text: String): String = if (isPlainSafe(text)) text else quoted(text)
+    /** Quoted only when it has to be, whatever [stringQuoting] is. Map keys are always written this way. */
+    fun minimal(text: String): String = if (isPlainSafe(text)) text else quoted(text)
 
     /**
      * Multi-line [text] as a literal block, or `null` when it is single-line or a block can't
@@ -51,6 +65,7 @@ internal class YamlScalars(private val quoteYaml11Words: Boolean) {
         else -> EXPONENT_WITHOUT_SIGN.replace(text) { "${it.groupValues[1]}+${it.groupValues[2]}" }
     }
 
+    /** Single quotes, or double ones for characters that need an escape. */
     private fun quoted(text: String): String =
         if (text.any(::isSpecial)) doubleQuoted(text) else "'" + text.replace("'", "''") + "'"
 
